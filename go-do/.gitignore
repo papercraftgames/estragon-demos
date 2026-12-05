@@ -1,0 +1,11 @@
+/.godot/
+/node_modules/
+/app/generated/
+/export/
+/build/
+/export_credentials.cfg
+workspace.json
+workspace.json.bak
+last_workspace.txt
+*.tmp
+.DS_Store

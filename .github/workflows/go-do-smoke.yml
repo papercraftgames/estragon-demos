@@ -1,0 +1,47 @@
+name: Native Go Do smoke
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: go-do
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install released addon
+        run: corepack yarn@1.22.22 install --frozen-lockfile --ignore-scripts
+      - name: Download pinned Godot 4.7
+        run: |
+          curl --fail --location --retry 2 https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "0b1a6c54c2c619c12e169fe9241edda4b81080b519451cec2984bf0d2c6cb73c  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          echo "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75  $RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64"
+          echo "GODOT_BIN=$RUNNER_TEMP/Godot_v4.7-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Compile authored Gogo
+        run: |
+          set -o pipefail
+          "$GODOT_BIN" --headless --path . --script res://tests/build.gd 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -Fxq GO_DO_BUILD_OK "$RUNNER_TEMP/build.log"
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' "$RUNNER_TEMP/build.log" || exit 1
+      - name: Workspace and native scene smoke
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/go-do-data
+          XDG_CONFIG_HOME: ${{ runner.temp }}/go-do-config
+          XDG_CACHE_HOME: ${{ runner.temp }}/go-do-cache
+        run: |
+          set -o pipefail
+          xvfb-run -a --server-args="-screen 0 2800x1800x24" "$GODOT_BIN" --audio-driver Dummy --path . --script res://tests/smoke.gd 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+          grep -Fxq GO_DO_SMOKE_OK "$RUNNER_TEMP/smoke.log"
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' "$RUNNER_TEMP/smoke.log"

@@ -1,0 +1,335 @@
+extends Node2D
+const Element = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/composition/element.gd")
+const Entry = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/node/estragon_2d.gd")
+const Box = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/node/box.gd")
+const Text = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/node/text.gd")
+const Button = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/node/button.gd")
+const Field = preload("../../node_modules/@papercraftgames/estragon/addons/estragon/runtime/node/input.gd")
+const Store = preload("../workspace_store.gd")
+
+const INK = Color("#e4e9e6")
+const MUTED = Color("#8fa6a0")
+const ACCENT = Color("#89d7bd")
+const BG = "#111a1c"
+const PANEL = "#182326"
+const SURFACE = "#213035"
+const LINE = "#314448"
+const ACTION = "#345c52"
+
+@bindable var workspace: Dictionary = {"schema_version": 1, "name": "No workspace", "projects": []}
+@bindable var workspace_path: String = ""
+@bindable var project_id: String = ""
+@bindable var task_id: String = ""
+@bindable var project_draft: String = ""
+@bindable var task_draft: String = ""
+@bindable var query: String = ""
+@bindable var edit_title: String = ""
+@bindable var edit_notes: String = ""
+@bindable var edit_status: String = "todo"
+@bindable var notice: String = "Choose a workspace to begin."
+var remember_workspace: bool = true
+var _stamp: String = ""
+var _folder_dialog: FileDialog
+var _creating_workspace: bool = false
+
+func _ready() -> void:
+	get_window().min_size = Vector2i(960, 620)
+	get_tree().set_auto_accept_quit(false)
+	get_window().close_requested.connect(request_close)
+	if not workspace_path.is_empty():
+		return
+	var default_path := ProjectSettings.globalize_path("user://Go Do Workspace")
+	var previous := FileAccess.get_file_as_string("user://last_workspace.txt") if FileAccess.file_exists("user://last_workspace.txt") else ""
+	if not previous.is_empty():
+		open_workspace(previous)
+	elif DirAccess.dir_exists_absolute(default_path) and FileAccess.file_exists(default_path.path_join(Store.FILE_NAME)):
+		open_workspace(default_path)
+	else:
+		DirAccess.make_dir_recursive_absolute(default_path)
+		create_workspace(default_path)
+
+func request_close() -> void:
+	if has_draft_changes():
+		var dialog := ConfirmationDialog.new()
+		dialog.title = "Discard task edits?"
+		dialog.dialog_text = "Your unsaved task edits will be discarded if you quit."
+		dialog.ok_button_text = "Discard and quit"
+		add_child(dialog)
+		dialog.confirmed.connect(get_tree().quit)
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup_centered()
+	else:
+		get_tree().quit()
+
+func current_project() -> Dictionary:
+	var result: Dictionary = {}
+	for item in self.workspace.projects:
+		if item.id == self.project_id:
+			result = item
+			break
+	return result
+
+func current_task() -> Dictionary:
+	var result: Dictionary = {}
+	for item in current_project().get("tasks", []):
+		if item.id == self.task_id:
+			result = item
+			break
+	return result
+
+func has_draft_changes() -> bool:
+	var task: Dictionary = current_task()
+	return not task.is_empty() and (self.edit_title != task.title or self.edit_notes != task.notes or self.edit_status != task.status)
+
+func _can_switch() -> bool:
+	var allowed := not has_draft_changes()
+	if not allowed:
+		notice = "Save or discard your task edits first."
+	return allowed
+
+func _remember_workspace() -> void:
+	if remember_workspace:
+		var file := FileAccess.open("user://last_workspace.txt", FileAccess.WRITE)
+		if file != null:
+			file.store_string(workspace_path)
+
+func _accept_workspace(path: String, result: Dictionary) -> void:
+	if not result.ok:
+		notice = result.error
+	else:
+		_stamp = result.stamp
+		workspace_path = path
+		workspace = result.data
+		project_id = workspace.projects[0].id if not workspace.projects.is_empty() else ""
+		task_id = ""
+		query = ""
+		project_draft = ""
+		task_draft = ""
+		discard_edits()
+		_remember_workspace()
+		notice = "Workspace ready. Your data stays on this device."
+
+func open_workspace(path: String) -> void:
+	if _can_switch():
+		_accept_workspace(path, Store.read_workspace(path))
+
+func create_workspace(path: String) -> void:
+	if _can_switch():
+		var title := path.trim_suffix("/").get_file()
+		if title.is_empty():
+			title = "Go Do Workspace"
+		_accept_workspace(path, Store.write_workspace(path, Store.empty_workspace(title), ""))
+
+func choose_open() -> void:
+	choose_folder(false)
+
+func choose_new() -> void:
+	choose_folder(true)
+
+func choose_folder(create: bool) -> void:
+	if not _can_switch():
+		return
+	_creating_workspace = create
+	if not is_instance_valid(_folder_dialog):
+		_folder_dialog = FileDialog.new()
+		_folder_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_folder_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+		add_child(_folder_dialog)
+		_folder_dialog.dir_selected.connect(folder_chosen)
+	_folder_dialog.title = "Create workspace in a folder" if create else "Open workspace folder"
+	if not workspace_path.is_empty():
+		_folder_dialog.current_dir = workspace_path
+	_folder_dialog.popup_centered_ratio(0.8)
+
+func folder_chosen(path: String) -> void:
+	if _creating_workspace:
+		create_workspace(path)
+	else:
+		open_workspace(path)
+
+func _commit(next: Dictionary) -> bool:
+	var success := false
+	if not workspace_path.is_empty():
+		var result: Dictionary = Store.write_workspace(workspace_path, next, _stamp)
+		success = result.ok
+		if success:
+			_stamp = result.stamp
+			workspace = result.data
+			notice = "Saved locally."
+		else:
+			notice = result.error
+	else:
+		notice = "Open or create a workspace first."
+	return success
+
+func add_project() -> void:
+	var title := project_draft.strip_edges()
+	if title.is_empty() or not _can_switch():
+		return
+	var next: Dictionary = workspace.duplicate(true)
+	var id := Store.new_id()
+	next.projects.append({"id": id, "title": title, "tasks": []})
+	if _commit(next):
+		project_id = id
+		task_id = ""
+		project_draft = ""
+		query = ""
+		discard_edits()
+
+func submit_project(_value: String) -> void:
+	add_project()
+
+func select_project(id: String) -> void:
+	if id != project_id and _can_switch():
+		project_id = id
+		task_id = ""
+		query = ""
+		discard_edits()
+
+func add_task() -> void:
+	var title := task_draft.strip_edges()
+	if title.is_empty() or project_id.is_empty() or not _can_switch():
+		return
+	var next: Dictionary = workspace.duplicate(true)
+	var id := Store.new_id()
+	for item in next.projects:
+		if item.id == project_id:
+			item.tasks.append({"id": id, "title": title, "notes": "", "status": "todo"})
+			if _commit(next):
+				task_draft = ""
+				query = ""
+				select_task(id)
+			break
+
+func submit_task(_value: String) -> void:
+	add_task()
+
+func select_task(id: String) -> void:
+	if id != task_id and _can_switch():
+		task_id = id
+		discard_edits()
+
+func discard_edits() -> void:
+	var task: Dictionary = current_task()
+	edit_title = task.get("title", "")
+	edit_notes = task.get("notes", "")
+	edit_status = task.get("status", "todo")
+
+func set_status(value: String) -> void:
+	edit_status = value
+
+func save_task() -> void:
+	var title := edit_title.strip_edges()
+	if title.is_empty():
+		notice = "A task needs a title."
+		return
+	var next: Dictionary = workspace.duplicate(true)
+	for project in next.projects:
+		if project.id != project_id:
+			continue
+		for item in project.tasks:
+			if item.id == task_id:
+				item.title = title
+				item.notes = edit_notes
+				item.status = edit_status
+				if _commit(next):
+					discard_edits()
+				break
+
+func status_label(value: String) -> String:
+	return {"todo": "To do", "doing": "In progress", "done": "Done"}.get(value, value)
+
+func project_row(item: Dictionary) -> Element:
+	var selected: bool = item.id == self.project_id
+	return <Button key={item.id} text={item.title + "  ·  " + str(item.tasks.size())} width="100%" height="42px" font_size={16} horizontal_alignment={HORIZONTAL_ALIGNMENT_LEFT} background_color={ACTION if selected else SURFACE} hover_background_color="#42675f" color={INK} clip_content pressed={self.select_project.bind(item.id)} />
+
+func task_row(item: Dictionary) -> Element:
+	var selected: bool = item.id == self.task_id
+	return <Button key={item.id} text={item.title + "   /   " + status_label(item.status)} width="100%" height="48px" font_size={16} horizontal_alignment={HORIZONTAL_ALIGNMENT_LEFT} color={ACCENT if item.status == "done" else INK} background_color={ACTION if selected else SURFACE} hover_background_color="#42675f" clip_content pressed={self.select_task.bind(item.id)} />
+
+func status_button(value: String) -> Element:
+	return <Button name={"Status_" + value} text={status_label(value)} font_size={14} grow={1} height="38px" background_color={ACTION if self.edit_status == value else SURFACE} hover_background_color="#42675f" color={INK} pressed={self.set_status.bind(value)} />
+
+func build_view() -> Element:
+	# Take the reactive dependencies directly in the render scope. Selection is
+	# derived from the current snapshot, not a zero-argument render-call cache.
+	var projects: Array = self.workspace.projects
+	var selected_project: String = self.project_id
+	var selected_task: String = self.task_id
+	var project: Dictionary = {}
+	for candidate in projects:
+		if candidate.id == selected_project:
+			project = candidate
+			break
+	var tasks: Array = project.get("tasks", [])
+	var task: Dictionary = {}
+	for candidate in tasks:
+		if candidate.id == selected_task:
+			task = candidate
+			break
+	var dirty: bool = not task.is_empty() and (self.edit_title != task.title or self.edit_notes != task.notes or self.edit_status != task.status)
+	var matched: Array = []
+	var done: int = 0
+	var needle: String = self.query.strip_edges().to_lower()
+	for item in tasks:
+		if item.status == "done":
+			done += 1
+		var haystack: String = (item.title + " " + item.notes).to_lower()
+		if needle.is_empty() or haystack.contains(needle):
+			matched.append(item)
+	return <Entry name="UI" width="100%" height="100%" direction="column" background_color={BG} padding="20px" gap="16px">
+		<Box width="100%" direction="row" vertical_align="center" gap="12px">
+			<Box direction="column" grow={1} gap="2px">
+				<Text text="GO DO" font_size={32} color={ACCENT} />
+				<Text text="Done waiting." font_size={15} color={MUTED} />
+			</Box>
+			<Button text="New workspace" font_size={16} height="42px" background_color={SURFACE} pressed={self.choose_new} />
+			<Button text="Open workspace" font_size={16} height="42px" background_color={ACTION} pressed={self.choose_open} />
+		</Box>
+		<Box width="100%" direction="row" vertical_align="center" gap="12px" padding="10px" background_color={PANEL}>
+			<Text text={self.workspace.name} font_size={17} color={INK} />
+			<Text text={self.workspace_path if not self.workspace_path.is_empty() else "No folder selected"} font_size={13} color={MUTED} grow={1} clip_content />
+			<Text text="LOCAL WORKSPACE" font_size={12} color={ACCENT} />
+		</Box>
+		<Box width="100%" grow={1} direction="row" vertical_align="stretch" gap="12px">
+			<Box width="236px" direction="column" padding="14px" gap="12px" background_color={PANEL}>
+				<Text text="PROJECTS" font_size={14} color={MUTED} />
+				<Box width="100%" grow={1} direction="column" gap="6px" vertical_scroll>
+					{self.workspace.projects.map(func(item): return project_row(item))}
+					{<Text text="Start a project below." font_size={15} color={MUTED} /> if self.workspace.projects.is_empty() else null}
+				</Box>
+				<Field name="ProjectDraft" width="100%" min_height="44px" font_size={16} placeholder="New project" value={self.project_draft} submitted={self.submit_project} />
+				<Button name="AddProject" width="100%" text="+ Add project" height="40px" font_size={16} background_color={ACTION} disabled={self.workspace_path.is_empty() or self.project_draft.strip_edges().is_empty()} pressed={self.add_project} />
+			</Box>
+			<Box direction="column" grow={1} padding="16px" gap="12px" background_color={PANEL}>
+				<Text text={project.get("title", "Your tasks")} font_size={25} width="100%" autowrap_mode={TextServer.AUTOWRAP_WORD_SMART} color={INK} />
+				<Text text={str(done) + " of " + str(tasks.size()) + " complete"} font_size={15} color={MUTED} />
+				<Field name="TaskSearch" width="100%" min_height="44px" font_size={16} placeholder="Search title or notes" value={self.query} disabled={project.is_empty()} />
+				<Box width="100%" grow={1} direction="column" gap="7px" vertical_scroll>
+					{matched.map(func(item): return task_row(item))}
+					{<Text width="100%" autowrap_mode={TextServer.AUTOWRAP_WORD_SMART} text={"Create a project to start." if project.is_empty() else ("No tasks yet. Add your first one." if tasks.is_empty() else "No matching tasks.")} color={MUTED} font_size={16} /> if matched.is_empty() else null}
+				</Box>
+				<Box width="100%" direction="row" vertical_align="center" gap="8px">
+					<Field name="TaskDraft" grow={1} min_height="44px" font_size={16} placeholder="New task" value={self.task_draft} disabled={project.is_empty()} submitted={self.submit_task} />
+					<Button name="AddTask" text="+ Add" font_size={16} height="42px" background_color={ACTION} disabled={project.is_empty() or self.task_draft.strip_edges().is_empty()} pressed={self.add_task} />
+				</Box>
+			</Box>
+			<Box width="320px" direction="column" padding="16px" gap="14px" background_color={PANEL}>
+				<Text text="TASK DETAILS" font_size={14} color={MUTED} />
+				{<Box direction="column" width="100%" gap="12px">
+					<Text text="Title" font_size={15} color={INK} />
+					<Field name="EditTitle" width="100%" min_height="44px" font_size={16} value={self.edit_title} placeholder="Task title" />
+					<Text text="Status" font_size={15} color={INK} />
+					<Box width="100%" direction="row" gap="4px">{status_button("todo")}{status_button("doing")}{status_button("done")}</Box>
+					<Text text="Notes" font_size={15} color={INK} />
+					<Field name="EditNotes" width="100%" min_height="44px" font_size={16} value={self.edit_notes} placeholder="Short note" />
+					<Text text={ "Unsaved changes" if dirty else "All changes saved"} font_size={14} color={ACCENT if dirty else MUTED} />
+					<Button name="SaveTask" width="100%" height="44px" text="Save changes" font_size={16} background_color={ACTION} disabled={not dirty or self.edit_title.strip_edges().is_empty()} pressed={self.save_task} />
+					<Button width="100%" height="40px" text="Discard edits" font_size={15} background_color={SURFACE} disabled={not dirty} pressed={self.discard_edits} />
+				</Box> if not task.is_empty() else <Text text="Select a task to edit its details." width="100%" autowrap_mode={TextServer.AUTOWRAP_WORD_SMART} color={MUTED} font_size={16} />}
+			</Box>
+		</Box>
+		<Box width="100%" direction="row" vertical_align="center" gap="12px">
+			<Text text={self.notice} width="100%" font_size={14} color={MUTED} autowrap_mode={TextServer.AUTOWRAP_WORD_SMART} />
+		</Box>
+	</Entry>
