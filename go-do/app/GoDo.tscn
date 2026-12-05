@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://d08268jxxi36o"]
+
+[ext_resource type="Script" path="res://app/generated/GoDo.gd" id="1"]
+
+[node name="GoDo" type="Node2D" unique_id=1402761676]
+script = ExtResource("1")
