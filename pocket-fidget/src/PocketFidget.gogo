@@ -1,0 +1,233 @@
+extends Control
+
+const Element = preload("../../addons/estragon/runtime/composition/element.gd")
+const Skin = preload("FidgetTheme.gd")
+const MotionFX = preload("MotionFX.gd")
+
+const FINISHES = [Color("#a4c8af"), Color("#a2c2e4"), Color("#e3c498")]
+
+@bindable var shape_index: int = 0
+@bindable var finish_index: int = 0
+@bindable var spinning: bool = true
+@bindable var interactions: int = 0
+
+var ui_theme: Theme
+var _touch_index := -1
+var _mouse_down := false
+var _distance := 0.0
+
+func _ready() -> void:
+    ui_theme = Skin.make()
+
+func build_view() -> Element:
+    return <PanelContainer name="PocketFidget" theme={ui_theme}
+            anchor_right={1.0} anchor_bottom={1.0}>
+        <MarginContainer>
+            <VBoxContainer>
+                <HBoxContainer>
+                    <Label text="PAPERCRAFT / LAB" theme_type_variation="Eyebrow" size_flags_horizontal={Control.SIZE_EXPAND_FILL} />
+                    <Label text="01 / 03" theme_type_variation="Eyebrow" />
+                </HBoxContainer>
+                <Label text="Pocket Fidget" theme_type_variation="Display" />
+                <Label text="A little space to play." theme_type_variation="Secondary" />
+                <HSeparator />
+                <HBoxContainer>
+                    <Label text="TOUCH LAB" theme_type_variation="Eyebrow" size_flags_horizontal={Control.SIZE_EXPAND_FILL} />
+                    <Label text={"%03d interactions" % self.interactions} theme_type_variation="Eyebrow" />
+                </HBoxContainer>
+                <PanelContainer theme_type_variation="Stage" size_flags_vertical={Control.SIZE_EXPAND_FILL}
+                        custom_minimum_size={Vector2(0, 220)}>
+                    <Control>
+                        <SubViewportContainer anchor_right={1.0} anchor_bottom={1.0} stretch={true}
+                                mouse_filter={Control.MOUSE_FILTER_IGNORE} focus_mode={Control.FOCUS_NONE}>
+                            <SubViewport own_world_3d={true} render_target_update_mode={SubViewport.UPDATE_WHEN_VISIBLE}>
+                                <WorldEnvironment environment={make_environment()} />
+                                <Camera3D position={Vector3(0, 0, 4)} current={true}
+                                    projection={Camera3D.PROJECTION_ORTHOGONAL}
+                                    keep_aspect={Camera3D.KEEP_WIDTH} size={2.2} />
+                                <DirectionalLight3D rotation_degrees={Vector3(-35, -40, 0)} light_energy={1.2} />
+                                <DirectionalLight3D rotation_degrees={Vector3(35, 135, 0)} light_energy={0.55}
+                                    light_color={Color("#a2c2e4")} />
+                                <MeshInstance3D id="piece" name="Piece"
+                                    mesh={make_mesh(self.shape_index)}
+                                    material_override={make_material(FINISHES[self.finish_index])}
+                                    rotation_degrees={Vector3(-18, 28, 0)} />
+                                <MotionFX id="motion" target={self.piece} auto_spin={self.spinning} />
+                            </SubViewport>
+                        </SubViewportContainer>
+                        <Control id="touch_surface" anchor_right={1.0} anchor_bottom={1.0}
+                            mouse_filter={Control.MOUSE_FILTER_STOP} gui_input={stage_input} />
+                    </Control>
+                </PanelContainer>
+                <Label text="Drag to turn. Flick to spin. Tap to nudge." theme_type_variation="Secondary"
+                    horizontal_alignment={HORIZONTAL_ALIGNMENT_CENTER} />
+                <HSeparator />
+                <Label text="01   SHAPE" theme_type_variation="Eyebrow" />
+                <HBoxContainer>
+                    <Button text="Cube" theme_type_variation={choice_style(self.shape_index == 0)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_shape.bind(0)} />
+                    <Button text="Orb" theme_type_variation={choice_style(self.shape_index == 1)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_shape.bind(1)} />
+                    <Button text="Ring" theme_type_variation={choice_style(self.shape_index == 2)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_shape.bind(2)} />
+                </HBoxContainer>
+                <Label text="02   FINISH" theme_type_variation="Eyebrow" />
+                <HBoxContainer>
+                    <Button text="Sage" theme_type_variation={finish_style(0, self.finish_index)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_finish.bind(0)} />
+                    <Button text="Ice" theme_type_variation={finish_style(1, self.finish_index)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_finish.bind(1)} />
+                    <Button text="Sand" theme_type_variation={finish_style(2, self.finish_index)}
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 48)}
+                        pressed={choose_finish.bind(2)} />
+                </HBoxContainer>
+                <HBoxContainer>
+                    <Button text={"Pause" if self.spinning else "Spin"} theme_type_variation="Primary"
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} custom_minimum_size={Vector2(0, 52)}
+                        pressed={toggle_spin} />
+                    <Button text="Nudge" size_flags_horizontal={Control.SIZE_EXPAND_FILL}
+                        custom_minimum_size={Vector2(0, 52)} pressed={nudge} />
+                    <Button text="Reset" size_flags_horizontal={Control.SIZE_EXPAND_FILL}
+                        custom_minimum_size={Vector2(0, 52)} pressed={reset} />
+                </HBoxContainer>
+                <HBoxContainer>
+                    <Label text="ESTRAGON / 0.1.0 BETA.67" theme_type_variation="Eyebrow"
+                        size_flags_horizontal={Control.SIZE_EXPAND_FILL} />
+                    <Label text="OFFLINE" theme_type_variation="Status" />
+                </HBoxContainer>
+            </VBoxContainer>
+        </MarginContainer>
+    </PanelContainer>
+
+func choice_style(selected: bool) -> StringName:
+    return &"Chosen" if selected else &"Button"
+
+func finish_style(index: int, selected: int) -> StringName:
+    var names := [&"Sage", &"Ice", &"Sand"]
+    var result: StringName = names[index]
+    if index == selected:
+        result = StringName(str(result) + "Chosen")
+    return result
+
+func make_mesh(index: int) -> Mesh:
+    var result: Mesh
+    match index:
+        1:
+            var orb := SphereMesh.new()
+            orb.radius = 0.62
+            orb.height = 1.24
+            orb.radial_segments = 32
+            orb.rings = 16
+            result = orb
+        2:
+            var ring := TorusMesh.new()
+            ring.inner_radius = 0.32
+            ring.outer_radius = 0.68
+            ring.rings = 32
+            ring.ring_segments = 16
+            result = ring
+        _:
+            var cube_mesh := BoxMesh.new()
+            cube_mesh.size = Vector3(1.04, 1.04, 1.04)
+            result = cube_mesh
+    return result
+
+func make_material(color: Color) -> StandardMaterial3D:
+    var result := StandardMaterial3D.new()
+    result.albedo_color = color
+    result.roughness = 0.48
+    result.metallic = 0.12
+    return result
+
+func make_environment() -> Environment:
+    var result := Environment.new()
+    result.background_mode = Environment.BG_COLOR
+    result.background_color = Color("#242424")
+    result.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    result.ambient_light_color = Color("#ededed")
+    result.ambient_light_energy = 0.45
+    return result
+
+func choose_shape(index: int) -> void:
+    shape_index = index
+
+func choose_finish(index: int) -> void:
+    finish_index = index
+
+func toggle_spin() -> void:
+    spinning = not spinning
+
+func nudge() -> void:
+    if is_instance_valid(motion):
+        motion.kick()
+        interactions += 1
+
+func reset() -> void:
+    _touch_index = -1
+    _mouse_down = false
+    shape_index = 0
+    finish_index = 0
+    spinning = true
+    interactions = 0
+    if is_instance_valid(motion):
+        motion.reset_pose()
+
+func begin_gesture() -> void:
+    _distance = 0.0
+    if is_instance_valid(motion):
+        motion.hold(true)
+
+func drag_gesture(delta: Vector2) -> void:
+    _distance += delta.length()
+    if is_instance_valid(motion):
+        motion.drag(delta)
+
+func end_gesture(cancelled: bool = false) -> void:
+    if is_instance_valid(motion):
+        motion.hold(false)
+        if not cancelled:
+            if _distance < 8.0:
+                motion.kick()
+            interactions += 1
+
+func stage_input(event: InputEvent) -> void:
+    var handled := false
+    if event is InputEventScreenTouch:
+        if event.pressed and _touch_index == -1 and not _mouse_down:
+            _touch_index = event.index
+            begin_gesture()
+            handled = true
+        elif not event.pressed and event.index == _touch_index:
+            _touch_index = -1
+            end_gesture(event.canceled)
+            handled = true
+    elif event is InputEventScreenDrag and event.index == _touch_index:
+        drag_gesture(event.relative)
+        handled = true
+    elif event.device != InputEvent.DEVICE_ID_EMULATION:
+        if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and _touch_index == -1:
+            if event.pressed and not _mouse_down:
+                _mouse_down = true
+                begin_gesture()
+                handled = true
+            elif not event.pressed and _mouse_down:
+                _mouse_down = false
+                end_gesture()
+                handled = true
+        elif event is InputEventMouseMotion and _mouse_down:
+            drag_gesture(event.relative)
+            handled = true
+    if handled and is_instance_valid(touch_surface):
+        touch_surface.accept_event()
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+        if _mouse_down or _touch_index != -1:
+            _mouse_down = false
+            _touch_index = -1
+            end_gesture(true)

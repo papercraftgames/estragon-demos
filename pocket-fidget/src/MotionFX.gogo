@@ -1,0 +1,54 @@
+extends Node
+
+# Independent behavior component: the first target is null until Estragon
+# publishes the parent view's observable component ID.
+@bindable var target: Node3D = null
+var auto_spin: bool = true
+
+var _velocity := Vector2.ZERO
+var _holding := false
+var _pressure := 0.0
+
+func _ready() -> void:
+    target_changed.connect(_retarget)
+
+func _retarget(_previous: Node3D, _value: Node3D) -> void:
+    _velocity = Vector2.ZERO
+    _holding = false
+    _pressure = 0.0
+
+func hold(value: bool) -> void:
+    _holding = value
+    if value:
+        _velocity = Vector2.ZERO
+
+func drag(delta: Vector2) -> void:
+    if is_instance_valid(target):
+        target.rotate_y(delta.x * 0.012)
+        target.rotate_x(delta.y * 0.012)
+        _velocity = (delta * 0.7).limit_length(8.0)
+
+func kick() -> void:
+    _velocity = Vector2(5.2, -2.4)
+    _pressure = 1.0
+
+func reset_pose() -> void:
+    _velocity = Vector2.ZERO
+    _holding = false
+    _pressure = 0.0
+    if is_instance_valid(target):
+        target.rotation_degrees = Vector3(-18, 28, 0)
+        target.scale = Vector3.ONE
+
+func _process(delta: float) -> void:
+    if is_instance_valid(target) and target.is_inside_tree():
+        if not _holding:
+            var idle := 0.45 if auto_spin else 0.0
+            target.rotate_y((_velocity.x + idle) * delta)
+            target.rotate_x(_velocity.y * delta)
+            _velocity *= exp(-2.5 * delta)
+            if _velocity.length_squared() < 0.0001:
+                _velocity = Vector2.ZERO
+        _pressure = move_toward(_pressure, 0.0, delta * 4.0)
+        var amount := 0.90 if _holding else 1.0 + _pressure * 0.12
+        target.scale = target.scale.lerp(Vector3.ONE * amount, 1.0 - exp(-16.0 * delta))
