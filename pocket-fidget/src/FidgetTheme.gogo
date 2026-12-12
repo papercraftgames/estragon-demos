@@ -1,0 +1,88 @@
+extends RefCounted
+
+# Palette and font fallback order adapted from the native Estragon IDE
+# IdeTheme.gogo (dark), not an imitation of its logo or wordmark.
+const PAPER := Color("#191919")
+const RAIL := Color("#242424")
+const INK := Color("#ededed")
+const MUTED := Color("#b1b1b1")
+const LINE := Color("#3c3c3c")
+const STRONG := Color("#747474")
+const HOVER := Color("#303030")
+const SELECTED := Color("#383838")
+const SAGE := Color("#a4c8af")
+const ICE := Color("#a2c2e4")
+const SAND := Color("#e3c498")
+
+static func surface(fill: Color, edge: Color, inset: int = 0) -> StyleBoxFlat:
+    var result := StyleBoxFlat.new()
+    result.bg_color = fill
+    result.border_color = edge
+    result.set_border_width_all(0 if edge.a == 0.0 else 1)
+    result.content_margin_left = inset
+    result.content_margin_right = inset
+    result.content_margin_top = inset
+    result.content_margin_bottom = inset
+    return result
+
+static func button_skin(theme: Theme, name: StringName, fill: Color, edge: Color, text_color: Color, selected: bool) -> void:
+    if name != &"Button":
+        theme.set_type_variation(name, &"Button")
+    for role in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+        var background := fill
+        if role in ["hover", "pressed", "hover_pressed"]:
+            background = fill.lerp(INK if text_color == INK else PAPER, 0.12)
+        var box := surface(background, edge, 8)
+        if selected:
+            box.border_width_bottom = 3
+        theme.set_stylebox(role, name, box)
+    for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
+        theme.set_color(role, name, text_color)
+    var focus := surface(Color.TRANSPARENT, INK)
+    focus.draw_center = false
+    focus.set_border_width_all(2)
+    theme.set_stylebox("focus", name, focus)
+
+static func make() -> Theme:
+    var result := Theme.new()
+    var font := SystemFont.new()
+    font.font_names = PackedStringArray([".AppleSystemUIFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "Liberation Sans", "DejaVu Sans"])
+    result.default_font = font
+    result.default_font_size = 16
+    result.set_stylebox("panel", "PanelContainer", surface(PAPER, Color.TRANSPARENT))
+    result.set_type_variation("Stage", "PanelContainer")
+    result.set_stylebox("panel", "Stage", surface(RAIL, LINE, 1))
+    for edge in ["left", "right"]:
+        result.set_constant("margin_" + edge, "MarginContainer", 18)
+    for edge in ["top", "bottom"]:
+        result.set_constant("margin_" + edge, "MarginContainer", 24)
+    result.set_constant("separation", "VBoxContainer", 10)
+    result.set_constant("separation", "HBoxContainer", 8)
+    var rule := StyleBoxLine.new()
+    rule.color = LINE
+    rule.thickness = 1
+    result.set_stylebox("separator", "HSeparator", rule)
+    result.set_color("font_color", "Label", INK)
+    for name in ["Display", "Secondary", "Eyebrow", "Status"]:
+        result.set_type_variation(name, "Label")
+    var title_font := SystemFont.new()
+    title_font.font_names = font.font_names
+    title_font.font_weight = 600
+    result.set_font("font", "Display", title_font)
+    result.set_font_size("font_size", "Display", 34)
+    result.set_font_size("font_size", "Secondary", 14)
+    result.set_color("font_color", "Secondary", MUTED)
+    result.set_font_size("font_size", "Eyebrow", 11)
+    result.set_color("font_color", "Eyebrow", MUTED)
+    result.set_font_size("font_size", "Status", 11)
+    result.set_color("font_color", "Status", SAGE)
+    button_skin(result, &"Button", RAIL, STRONG, INK, false)
+    button_skin(result, &"Chosen", SELECTED, INK, INK, true)
+    button_skin(result, &"Primary", INK, INK, PAPER, false)
+    button_skin(result, &"Sage", PAPER, SAGE, SAGE, false)
+    button_skin(result, &"SageChosen", SAGE, SAGE, PAPER, true)
+    button_skin(result, &"Ice", PAPER, ICE, ICE, false)
+    button_skin(result, &"IceChosen", ICE, ICE, PAPER, true)
+    button_skin(result, &"Sand", PAPER, SAND, SAND, false)
+    button_skin(result, &"SandChosen", SAND, SAND, PAPER, true)
+    return result

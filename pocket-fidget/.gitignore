@@ -1,0 +1,11 @@
+/.godot/
+/addons/
+/src/generated/
+/estragon.ide.json
+/.estragon-ide-lock/
+/.estragon-ide-*
+/export_credentials.cfg
+/export/
+/build/
+/__pycache__/
+.DS_Store
